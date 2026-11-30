@@ -618,9 +618,10 @@ describe("LspClient.startWithHandlers completions on document change", () => {
     detail,
     range: new Range(new Position(0, 0), new Position(0, 1)),
   });
-  const SYMBOLS = [
-    symbol("my_new_thing", "Definition"),
-    symbol("foo_bar", "Lemma"),
+  /** Symbols named after the client's language, so each language gets its own completions. */
+  const symbolsFor = (language: string) => [
+    symbol(`${language}_new_thing`, "Definition"),
+    symbol(`${language}_foo_bar`, "Lemma"),
   ];
 
   /**
@@ -629,7 +630,7 @@ describe("LspClient.startWithHandlers completions on document change", () => {
    */
   async function startClient(language: string) {
     const clientDouble = makeClientDouble();
-    clientDouble.sendRequest.mockResolvedValue(SYMBOLS);
+    clientDouble.sendRequest.mockResolvedValue(symbolsFor(language));
     const instance = new LanguageTestClient(
       language,
       jest.fn(() => clientDouble) as unknown as LanguageClientProvider,
@@ -691,16 +692,16 @@ describe("LspClient.startWithHandlers completions on document change", () => {
           type: MessageType.setAutocomplete,
           body: [
             {
-              label: "my_new_thing",
+              label: `${language}_new_thing`,
               detail: "definition",
               type: "variable",
-              template: "my_new_thing",
+              template: `${language}_new_thing`,
             },
             {
-              label: "foo_bar",
+              label: `${language}_foo_bar`,
               detail: "lemma",
               type: "variable",
-              template: "foo_bar",
+              template: `${language}_foo_bar`,
             },
           ],
         },
@@ -744,17 +745,17 @@ describe("LspClient.startWithHandlers completions on document change", () => {
 
     await change("markdown");
     clientDouble.sendRequest.mockResolvedValue([
-      ...SYMBOLS,
-      symbol("another_one", "Definition"),
+      ...symbolsFor("rocq"),
+      symbol("rocq_another_one", "Definition"),
     ]);
     await change("markdown");
 
     const messages = completionMessages();
     expect(messages).toHaveLength(2);
     expect(messages[1].body.map((c: { label: string }) => c.label)).toEqual([
-      "my_new_thing",
-      "foo_bar",
-      "another_one",
+      "rocq_new_thing",
+      "rocq_foo_bar",
+      "rocq_another_one",
     ]);
   });
 });

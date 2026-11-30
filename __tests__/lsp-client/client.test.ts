@@ -157,6 +157,7 @@ import {
   Uri,
   Diagnostic,
   languages,
+  workspace,
 } from "vscode";
 import {
   LanguageClientProvider,
@@ -207,7 +208,7 @@ const FAKE_DOCUMENT = {
  * processing) without depending on any real language client.
  */
 class TestLspClient extends LspClient<GoalRequest, GoalAnswer> {
-  readonly language = "test-lang";
+  readonly language: string = "test-lang";
 
   protected getInputAreas(): Range[] | undefined {
     // Not exercised by these tests.
@@ -596,5 +597,164 @@ describe("LspClient.processDiagnostics message segments", () => {
     await processDiagnostics(instance);
 
     expect(sentSegments(instance)[2]).toEqual([undefined]);
+  });
+});
+
+describe("LspClient.startWithHandlers completions on document change", () => {
+  /** A test client for a given LSP language ("rocq", "lean4", ...). */
+  class LanguageTestClient extends TestLspClient {
+    override readonly language: string;
+    constructor(
+      language: string,
+      ...args: ConstructorParameters<typeof TestLspClient>
+    ) {
+      super(...args);
+      this.language = language;
+    }
+  }
+
+  const symbol = (name: string, detail: string) => ({
+    name,
+    detail,
+    range: new Range(new Position(0, 0), new Position(0, 1)),
+  });
+  const SYMBOLS = [
+    symbol("my_new_thing", "Definition"),
+    symbol("foo_bar", "Lemma"),
+  ];
+
+  /**
+   * Starts a client for `language` with a webview open for FAKE_DOCUMENT,
+   * and returns it with the document-change listener it registered.
+   */
+  async function startClient(language: string) {
+    const clientDouble = makeClientDouble();
+    clientDouble.sendRequest.mockResolvedValue(SYMBOLS);
+    const instance = new LanguageTestClient(
+      language,
+      jest.fn(() => clientDouble) as unknown as LanguageClientProvider,
+      { appendLine: jest.fn() } as unknown as OutputChannel,
+    );
+    const webviewManager = {
+      postMessage: jest.fn(),
+      postAndCacheMessage: jest.fn(),
+      has: jest.fn(
+        (doc: TextDocument | string) =>
+          (typeof doc === "string" ? doc : doc.uri.toString()) ===
+          FAKE_DOCUMENT.uri.toString(),
+      ),
+    };
+
+    let listener: ((e: { document: TextDocument }) => void) | undefined;
+    (workspace.onDidChangeTextDocument as jest.Mock).mockImplementationOnce(
+      (l) => {
+        listener = l;
+        return { dispose: jest.fn() };
+      },
+    );
+
+    await instance.startWithHandlers(
+      webviewManager as unknown as WebviewManager,
+      [language],
+    );
+    expect(listener).toBeDefined();
+
+    /** Fires a change event for a document and waits for the handler. */
+    const change = async (languageId: string, document = FAKE_DOCUMENT) => {
+      listener!({ document: { ...document, languageId } as TextDocument });
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    const completionMessages = () =>
+      webviewManager.postMessage.mock.calls
+        .map(([, message]) => message)
+        .filter((m) => m.type === MessageType.setAutocomplete);
+
+    return { instance, clientDouble, change, completionMessages };
+  }
+
+  // VS Code language ids come from `contributes.languages` in package.json:
+  // .mv -> "markdown", .v -> "coq", .lean -> "lean4".
+  it.each([
+    ["rocq", "markdown", ".mv"],
+    ["rocq", "coq", ".v"],
+    ["lean4", "lean4", ".lean"],
+  ])(
+    "the %s client sends completions after an edit to a %s (%s) document",
+    async (language, languageId) => {
+      const { change, completionMessages } = await startClient(language);
+
+      await change(languageId);
+
+      expect(completionMessages()).toEqual([
+        {
+          type: MessageType.setAutocomplete,
+          body: [
+            {
+              label: "my_new_thing",
+              detail: "definition",
+              type: "variable",
+              template: "my_new_thing",
+            },
+            {
+              label: "foo_bar",
+              detail: "lemma",
+              type: "variable",
+              template: "foo_bar",
+            },
+          ],
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["rocq", "lean4"],
+    ["lean4", "markdown"],
+    ["lean4", "coq"],
+  ])(
+    "the %s client ignores edits to a %s document",
+    async (language, languageId) => {
+      const { clientDouble, change, completionMessages } =
+        await startClient(language);
+
+      await change(languageId);
+
+      expect(clientDouble.sendRequest).not.toHaveBeenCalled();
+      expect(completionMessages()).toEqual([]);
+    },
+  );
+
+  it("ignores edits to documents without a Waterproof webview", async () => {
+    const { clientDouble, change, completionMessages } =
+      await startClient("rocq");
+
+    await change("markdown", {
+      ...FAKE_DOCUMENT,
+      uri: { toString: () => "file:///other.mv", path: "/other.mv" },
+    } as TextDocument);
+
+    expect(clientDouble.sendRequest).not.toHaveBeenCalled();
+    expect(completionMessages()).toEqual([]);
+  });
+
+  it("sends fresh completions after every edit", async () => {
+    const { clientDouble, change, completionMessages } =
+      await startClient("rocq");
+
+    await change("markdown");
+    clientDouble.sendRequest.mockResolvedValue([
+      ...SYMBOLS,
+      symbol("another_one", "Definition"),
+    ]);
+    await change("markdown");
+
+    const messages = completionMessages();
+    expect(messages).toHaveLength(2);
+    expect(messages[1].body.map((c: { label: string }) => c.label)).toEqual([
+      "my_new_thing",
+      "foo_bar",
+      "another_one",
+    ]);
   });
 });

@@ -152,7 +152,7 @@
         "advanced": false
     },
     {
-        "label": "It holds that *statement* as ((*label*)).",
+        "label": "It holds that (*statement*) as ((*label*)).",
         "type": "type",
         "detail": "proof step",
         "template": "It holds that ${0 = 0} as (${i}).${}",
@@ -173,9 +173,9 @@
         "label": "By ((*lemma or assumption*)) it holds that (*statement*) as ((*label*)).",
         "type": "type",
         "detail": "proof step",
-        "template": "By (${i}) it holds that ${0 = 0} (${ii}).${}",
+        "template": "By (${i}) it holds that ${0 = 0} as (${ii}).${}",
         "description": "Tries to prove (*statement*) using (*lemma*) or (*assumption*). If that works, (*statement*) is added as a hypothesis with name (*optional_label*). You can leave out ((*optional_label*)) if you don't wish to name the statement.",
-        "example": "Lemma example_forwards :\n  7 < f(-1) ⇒ 2 < f(6).\nProof.\nAssume that 7 < f(-1).\nBy f_increasing it holds that f(-1) ≤ f(6) (i).\nWe conclude that 2 < f(6).\nQed.",
+        "example": "Lemma example_forwards :\n  7 < f(-1) ⇒ 2 < f(6).\nProof.\nAssume that 7 < f(-1).\nBy f_increasing it holds that f(-1) ≤ f(6) as (i).\nWe conclude that 2 < f(6).\nQed.",
         "boost": 1
     },
     {
@@ -184,7 +184,7 @@
         "detail": "proof step",
         "template": "By (${i}) it holds that ${0 = 0}.${}",
         "description": "Tries to prove (*statement*) using (*lemma*) or (*assumption*). If that works, (*statement*) is added as a hypothesis with name (*optional_label*). You can leave out ((*optional_label*)) if you don't wish to name the statement.",
-        "example": "Lemma example_forwards :\n  7 < f(-1) ⇒ 2 < f(6).\nProof.\nAssume that 7 < f(-1).\nBy f_increasing it holds that f(-1) ≤ f(6) as (i).\nWe conclude that 2 < f(6).\nQed.",
+        "example": "Lemma example_forwards :\n  7 < f(-1) ⇒ 2 < f(6).\nProof.\nAssume that 7 < f(-1).\nBy f_increasing it holds that f(-1) ≤ f(6).\nWe conclude that 2 < f(6).\nQed.",
         "boost": 2
     },
     {
@@ -193,11 +193,11 @@
         "detail": "proof step",
         "template": "We claim that ${0 = 0}.${}",
         "description": "Lets you first show (*statement*) before continuing with the rest of the proof. After you show (*statement*), it will be available as a hypothesis with name (*optional_name*).",
-        "example": "We claim that 2 = 2 as (two_is_two).",
+        "example": "We claim that 2 = 2.",
         "boost": 2
     },
     {
-        "label": "We claim that (*statement*) ((*label*)).",
+        "label": "We claim that (*statement*) as ((*label*)).",
         "type": "type",
         "detail": "proof step",
         "template": "We claim that ${0 = 0} as (${i}).${}",

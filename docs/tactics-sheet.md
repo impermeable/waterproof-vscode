@@ -240,7 +240,7 @@ We conclude that & Rmax(ε,2) ≥ 2 ≥ 0.
 Qed.
 ```
 
-## `It holds that *statement* as ((*label*)).`
+## `It holds that (*statement*) as ((*label*)).`
 
 Tries to automatically prove (\*statement\*). If that works, (\*statement\*) is added as a hypothesis with name (\*optional_label\*).
 
@@ -281,7 +281,7 @@ Lemma example_forwards :
   7 < f(-1) ⇒ 2 < f(6).
 Proof.
 Assume that 7 < f(-1).
-By f_increasing it holds that f(-1) ≤ f(6) (i).
+By f_increasing it holds that f(-1) ≤ f(6) as (i).
 We conclude that 2 < f(6).
 Qed.
 ```
@@ -295,7 +295,7 @@ Lemma example_forwards :
   7 < f(-1) ⇒ 2 < f(6).
 Proof.
 Assume that 7 < f(-1).
-By f_increasing it holds that f(-1) ≤ f(6) as (i).
+By f_increasing it holds that f(-1) ≤ f(6).
 We conclude that 2 < f(6).
 Qed.
 ```
@@ -305,10 +305,10 @@ Qed.
 Lets you first show (\*statement\*) before continuing with the rest of the proof. After you show (\*statement\*), it will be available as a hypothesis with name (\*optional_name\*).
 
 ```rocq
-We claim that 2 = 2 as (two_is_two).
+We claim that 2 = 2.
 ```
 
-## `We claim that (*statement*) ((*label*)).`
+## `We claim that (*statement*) as ((*label*)).`
 
 Lets you first show (\*statement\*) before continuing with the rest of the proof. After you show (\*statement\*), it will be available as a hypothesis with name (\*label\*).
 

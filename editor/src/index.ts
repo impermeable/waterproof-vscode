@@ -278,6 +278,8 @@ window.onload = () => {
     }
   });
 
+  editor.reportProgress(0, 1, "Exercise sheet loaded");
+
   // Start the editor
   codeAPI.postMessage({ type: MessageType.ready });
 };

@@ -24,7 +24,7 @@ import {
   LspClientConfig,
 } from "./lsp-client/clientTypes";
 import { RocqLspServerConfig } from "./lsp-client/rocq";
-import { LeanLspServerConfig } from "./lsp-client/lean";
+import { LeanLspClient, LeanLspServerConfig } from "./lsp-client/lean";
 import {
   executeCommand,
   executeCommandFullOutput,

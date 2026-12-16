@@ -1,9 +1,11 @@
 import type { MessageHandlerEditor } from "@impermeable/waterproof-editor";
 import { Message, MessageType, ServerStatus } from "../../shared";
+import { LeanWidgetManager } from "./WidgetManager";
 
 export function handleEditorMessage(
   editor: MessageHandlerEditor,
   msg: Message,
+  leanWidgetManager: LeanWidgetManager,
 ): void {
   switch (msg.type) {
     case MessageType.init:
@@ -94,6 +96,10 @@ export function handleEditorMessage(
     }
     case MessageType.themeUpdate:
       editor.updateNodeViewThemes(msg.body.theme);
+      break;
+    case MessageType.leanWidgetAtPosResp:
+      console.log("messageType.leanWidgetAtPosResp message received");
+      leanWidgetManager.resolveWidgetAtPos(msg);
       break;
     default:
       // If we reach this 'default' case, then we have encountered an unknown message type.

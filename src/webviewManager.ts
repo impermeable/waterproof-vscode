@@ -12,14 +12,16 @@ import {
 import { WaterproofLogger as wpl } from "./helpers";
 
 export enum WebviewManagerEvents {
+  buttonClick = "buttonClick",
+  command = "command",
+  cursorChange = "cursorChange",
   editorReady = "ready",
   focus = "focus",
-  cursorChange = "cursorChange",
-  command = "command",
-  updateButton = "updateButton",
-  buttonClick = "buttonClick",
-  viewportHint = "viewportHint",
+  leanWidgetAtPosReq = "leanWidgetAtPosReq",
+  leanWidgetRpcReq = "leanWidgetRpcReq",
   toolStateChange = "toolStateChange",
+  updateButton = "updateButton",
+  viewportHint = "viewportHint",
 }
 
 /**
@@ -335,6 +337,13 @@ export class WebviewManager extends EventEmitter {
           document,
           ...message.body,
         });
+        break;
+      case MessageType.leanWidgetRpcReq:
+        console.log("RPC managed to get into webviewmanager");
+        this.emit(WebviewManagerEvents.leanWidgetRpcReq, document, message);
+        break;
+      case MessageType.leanWidgetAtPosReq:
+        this.emit(WebviewManagerEvents.leanWidgetAtPosReq, document, message);
         break;
       default:
         console.error(

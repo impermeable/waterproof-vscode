@@ -9,6 +9,7 @@ import {
   MathDisplayBlock,
   NewlineBlock,
   StudentHiddenBlock,
+  TextWidgetBlock,
   WaterproofDocument,
 } from "@impermeable/waterproof-editor";
 
@@ -17,6 +18,7 @@ enum Kind {
   Preamble,
   CodeOpen,
   CodeClose,
+  Widget,
   InputOpen,
   HintOpen,
   Close,
@@ -77,6 +79,10 @@ const regexes: [RegExp, Kind][] = [
   [/^[\s\S]*#doc .*? =>\n/, Kind.Preamble],
   [/(?<=\n)```lean\n/, Kind.CodeOpen],
   [/\n```(?=\n|$)/, Kind.CodeClose],
+  [
+    /(?<=\n)[ \t]*#widget[ \t]+(?<WidgetId>[A-Za-z_][A-Za-z0-9_']*)(?:[ \t]+with[ \t]+\{[^\n]*\})?[ \t]*(?=\n|$)/,
+    Kind.Widget,
+  ],
   [/(?<=\n):::input\n/, Kind.InputOpen],
   [/(?<=\n):::hint "(?<HintTitle>[\s\S]*?)"\n/, Kind.HintOpen],
   [/(?<=\n):::studentHidden\n/, Kind.StudentHiddenOpen],
@@ -160,12 +166,19 @@ function handle(doc: string, token: Token, blocks: Block[]): Token | undefined {
     blocks.push(new NewlineBlock(range, range, token.line));
 
     return token.next;
-  } else if (token.isOneOf([Kind.Text, Kind.Newline, Kind.MathInline])) {
+  } else if (
+    token.isOneOf([Kind.Text, Kind.Newline, Kind.MathInline, Kind.Widget])
+  ) {
     // Concatenate following inline math, text, and newlines.
     let head: Token = token;
     while (
       head.next &&
-      head.next.isOneOf([Kind.Text, Kind.Newline, Kind.MathInline]) &&
+      head.next.isOneOf([
+        Kind.Text,
+        Kind.Newline,
+        Kind.MathInline,
+        Kind.Widget,
+      ]) &&
       !isSignificantNewline(head.next)
     ) {
       head = head.next as Token;
@@ -184,15 +197,64 @@ function handle(doc: string, token: Token, blocks: Block[]): Token | undefined {
     let head = token;
     // Iterate tokens until the code block closing token.
     // Only text (code) and newline are allowed inside a code block.
+    let segmentRangeFrom = token.range.from;
+    let segmentInnerFrom = token.range.to;
+    let segmentLine = token.line;
     while (head.kind !== Kind.CodeClose) {
-      head = expect(head.next, [Kind.CodeClose, Kind.Text, Kind.Newline]);
+      if (head.kind === Kind.Widget) {
+        const range = { from: segmentRangeFrom, to: head.range.from };
+        const innerRange = { from: segmentInnerFrom, to: head.range.from };
+        blocks.push(
+          new CodeBlock(
+            doc.substring(innerRange.from, innerRange.to),
+            range,
+            innerRange,
+            segmentLine,
+          ),
+        );
+
+        const widgetRange = head.range;
+        const widgetContent = doc.substring(widgetRange.from, widgetRange.to);
+        blocks.push(
+          new TextWidgetBlock(
+            widgetContent,
+            // head.namedGroups?.WidgetId ?? "",
+            "leanWidget",
+            widgetRange,
+            widgetRange,
+            head.line,
+          ),
+        );
+
+        segmentRangeFrom = head.range.to;
+        segmentInnerFrom = head.range.to;
+        segmentLine = head.line;
+        head = expect(head.next, [
+          Kind.CodeClose,
+          Kind.Text,
+          Kind.Newline,
+          Kind.Widget,
+        ]);
+      } else {
+        head = expect(head.next, [
+          Kind.CodeClose,
+          Kind.Text,
+          Kind.Newline,
+          Kind.Widget,
+        ]);
+      }
     }
 
-    const range = { from: token.range.from, to: head.range.to };
-    const innerRange = { from: token.range.to, to: head.range.from };
-    const content = doc.substring(innerRange.from, innerRange.to);
-
-    blocks.push(new CodeBlock(content, range, innerRange, token.line));
+    const finalRange = { from: segmentRangeFrom, to: head.range.to };
+    const finalInnerRange = { from: segmentInnerFrom, to: head.range.from };
+    blocks.push(
+      new CodeBlock(
+        doc.substring(finalInnerRange.from, finalInnerRange.to),
+        finalRange,
+        finalInnerRange,
+        segmentLine,
+      ),
+    );
 
     return head.next;
   } else if (
@@ -205,6 +267,7 @@ function handle(doc: string, token: Token, blocks: Block[]): Token | undefined {
       Kind.Text,
       Kind.MathInline,
       Kind.MathDisplay,
+      Kind.Widget,
       Kind.CodeOpen,
       Kind.Newline,
     ];
@@ -274,6 +337,7 @@ function handle(doc: string, token: Token, blocks: Block[]): Token | undefined {
       Kind.Text,
       Kind.MathInline,
       Kind.MathDisplay,
+      Kind.Widget,
       Kind.CodeOpen,
       Kind.InputOpen,
       Kind.HintOpen,

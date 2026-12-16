@@ -10,6 +10,12 @@ import { RocqGoalAnswer, HypVisibility, PpString } from "../lib/types";
 import { Completion } from "@impermeable/waterproof-editor";
 import { ServerStatus } from "./ServerStatus";
 import { SimpleProgressParams } from "./ProgressInfo";
+import {
+  LeanWidgetAtPosReq,
+  LeanWidgetAtPosResp,
+  LeanWidgetRpcReq,
+  LeanWidgetRpcResp,
+} from "./LeanWidgets";
 
 /** Type former for the `Message` type. A message has an optional body B, but must include a type T (from MessageType)
  *
@@ -74,6 +80,11 @@ export type Message =
   | MessageBase<MessageType.teacher, boolean>
   | MessageBase<MessageType.themeUpdate, { theme: ThemeStyle; lang: string }>
   | MessageBase<MessageType.viewportHint, { start: number; end: number }>
+  | MessageBase<MessageType.leanWidgetReady>
+  | MessageBase<MessageType.leanWidgetAtPosReq, LeanWidgetAtPosReq>
+  | MessageBase<MessageType.leanWidgetAtPosResp, LeanWidgetAtPosResp>
+  | MessageBase<MessageType.leanWidgetRpcReq, LeanWidgetRpcReq>
+  | MessageBase<MessageType.leanWidgetRpcResp, LeanWidgetRpcResp>
   // The payload is forwarded to an InfoView instance, so its type does not concern us
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   | MessageBase<MessageType.infoviewRpc, { payload: any }>;
@@ -112,5 +123,10 @@ export const enum MessageType {
   teacher,
   themeUpdate,
   viewportHint,
+  leanWidgetReady,
+  leanWidgetAtPosReq,
+  leanWidgetAtPosResp,
+  leanWidgetRpcReq,
+  leanWidgetRpcResp,
   infoviewRpc,
 }

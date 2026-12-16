@@ -11,6 +11,9 @@ import {
   WaterproofEditorConfig,
   wrapInContainer,
 } from "@impermeable/waterproof-editor";
+import * as React from "react";
+import { createRoot, Root } from "react-dom/client";
+import { DynamicComponent } from "@leanprover/infoview";
 // TODO: The tactics completions are static, we want them to be dynamic (LSP supplied and/or configurable when the editor is running)
 import waterproofTactics from "../../completions/tactics.json";
 import leanTactics from "../../completions/tacticsLean.json";
@@ -32,6 +35,7 @@ import { LeanSerializer } from "./leanSerializer";
 import { versoMarkdownToMarkdown } from "./versoMarkdownSupport";
 import { handleEditorMessage } from "./messageHandler";
 import { topLevelBlocksLean, vFileParser } from "./document-construction";
+import { LeanWidgetManager } from "./WidgetManager";
 // import { parse } from "./document-construction/statemachine";
 
 type OwnAnswerState = {
@@ -231,6 +235,93 @@ class VariableInputWidget extends TextWidget<VariableInputState> {
   }
 }
 
+type LeanWidgetState = {
+  id: string;
+  container: HTMLElement;
+  reactRoot: Root;
+};
+
+function leanWidget(leanWidgetManager: LeanWidgetManager) {
+  class leanWidgetClass extends TextWidget<LeanWidgetState> {
+    protected createView(state: LeanWidgetState): HTMLElement {
+      const p = document.createElement("p");
+      const pmPos = this.getPos();
+      if (pmPos === undefined) {
+        throw new Error("AAAAH");
+      }
+      const textPos = this.pmIndexToTextOffset(pmPos);
+      p.innerText = `Lean widget with id: ${state.id} at pos ${textPos}`;
+      state.container.appendChild(p);
+      this.queryJsCode();
+      return state.container;
+    }
+
+    initState(nodeContent: string): LeanWidgetState {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const re =
+        /#widget[ \t]+(?<WidgetId>[A-Za-z_][A-Za-z0-9_']*)(?:[ \t]+with[ \t]+\{[^\n]*\})?[ \t]*(?=\n|$)/;
+      const match = nodeContent.match(re);
+      if (match) {
+        return {
+          id: match.groups?.WidgetId ?? "undefined",
+          container,
+          reactRoot: root,
+        };
+      }
+      return { id: "undefined", container, reactRoot: root };
+    }
+
+    async instantiate(data: { jsSource: string; props: any }) {
+      const blob = new Blob([data.jsSource], {
+        type: "text/javascript",
+      });
+
+      const url = URL.createObjectURL(blob);
+
+      try {
+        const module = await import(url);
+
+        return React.createElement(module.default, data.props);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+
+    async queryJsCode() {
+      setTimeout(async () => {
+        const pos = this.getPos() ?? -1;
+        const textPos = this.pmIndexToTextOffset(pos);
+        // leanWidgetManager.rpcReq(
+        //   textPos,
+        //   "Lean.Widget.getWidgets",
+        //   {},
+        //   textPos,
+        // );
+        console.log("HELLO");
+        const resp = await leanWidgetManager.requestWidgetAt(
+          textPos,
+          this.state.id,
+        );
+
+        console.log("WOOOOOOO we got the jsSource in the widget");
+        console.log(resp);
+        const test = await this.instantiate(resp);
+        this.state.reactRoot.render(test);
+        // this.state.reactRoot.render(
+        // React.createElement(DynamicComponent, {
+        //   hash: val.jsHash,
+        //   props: val.props,
+        // }),
+        // React.createElement
+        // );
+        // });
+      }, 1000);
+    }
+  }
+  return leanWidgetClass;
+}
+
 /**
  * Very basic representation of the acquirable VSCodeApi.
  * At least supports `postMessage(message: Message)`.
@@ -244,6 +335,7 @@ function createConfiguration(
   codeAPI: VSCodeAPI,
   editorRef: { current?: WaterproofEditor },
   initialValues: InitialValues,
+  leanWidgetManager: LeanWidgetManager,
 ) {
   let formatConf: Pick<
     WaterproofEditorConfig,
@@ -376,11 +468,7 @@ function createConfiguration(
     sendViewPortHints: true,
     symbols: symbols,
     widgets: {
-      text: { "variable-input": VariableInputWidget },
-      container: {
-        "variable-input-container": VariableInputContainerWidget,
-        "own-answer": OwnAnswerContainerWidget,
-      },
+      text: { leanWidget: leanWidget(leanWidgetManager) },
     },
     api: {
       executeHelp() {
@@ -482,8 +570,16 @@ window.onload = () => {
     };
   })();
 
+  const leanWidgetManager = new LeanWidgetManager(codeAPI.postMessage);
+
   // Create the editor, passing it the vscode api and the editor and content HTML elements.
-  const cfg = createConfiguration(format, codeAPI, editorRef, initialValues);
+  const cfg = createConfiguration(
+    format,
+    codeAPI,
+    editorRef,
+    initialValues,
+    leanWidgetManager,
+  );
 
   const editor = new WaterproofEditor(editorElement, cfg);
   editorRef.current = editor;
@@ -495,7 +591,7 @@ window.onload = () => {
   window.addEventListener("message", (event: MessageEvent<Message>) => {
     const msg = event.data;
 
-    handleEditorMessage(editor, msg);
+    handleEditorMessage(editor, msg, leanWidgetManager);
   });
 
   // Start the editor

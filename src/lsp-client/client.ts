@@ -586,6 +586,7 @@ export abstract class LspClient<
 
     wpl.debug(`Starting ${this.language} client...`);
     await this.client.start();
+    console.log("are we passed this.client.start?");
     return [this.language ?? "unknown"];
   }
 

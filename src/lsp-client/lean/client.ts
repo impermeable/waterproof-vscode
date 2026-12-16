@@ -32,7 +32,7 @@ import {
   SegmentedDiagnostic,
   WpDiagnostic,
 } from "../clientTypes";
-import { WebviewManager } from "../../webviewManager";
+import { WebviewManager, WebviewManagerEvents } from "../../webviewManager";
 import { findOccurrences } from "../qedStatus";
 import { InputAreaStatus } from "@impermeable/waterproof-editor";
 import { ServerStoppedReason } from "@leanprover/infoview-api";
@@ -40,7 +40,7 @@ import {
   DidChangeTextDocumentParams,
   DidCloseTextDocumentParams,
 } from "vscode-languageclient";
-import { FileProgressKind, MessageType } from "../../../shared";
+import { FileProgressKind, Message, MessageType } from "../../../shared";
 import { patchDiagnosticConverters } from "./converter";
 import type {
   InteractiveDiagnostic,
@@ -288,10 +288,36 @@ export class LeanLspClient extends LspClient<LeanGoalRequest, LeanGoalAnswer> {
     webviewManager: WebviewManager,
     allowedLanguages: string[],
   ): Promise<string[]> {
+    console.log("HELLLOOOO");
     const lang = await super.startWithHandlers(
       webviewManager,
       allowedLanguages,
     );
+
+    console.log("test");
+
+    webviewManager.on(
+      WebviewManagerEvents.leanWidgetRpcReq,
+      this.handleRpcEditorMessage.bind(this),
+    );
+
+    webviewManager.on(
+      WebviewManagerEvents.leanWidgetAtPosReq,
+      this.handleLeanWidgetAtPosReq.bind(this),
+    );
+
+    this.waitForDocThenNotify();
+
+    this.disposables.push({
+      dispose: () => {
+        webviewManager.removeAllListeners(
+          WebviewManagerEvents.leanWidgetRpcReq,
+        );
+        webviewManager.removeAllListeners(
+          WebviewManagerEvents.leanWidgetAtPosReq,
+        );
+      },
+    });
 
     // Allows for any custom notifications to be handled by
     // forwarding to a custom notification emitter
@@ -302,7 +328,26 @@ export class LeanLspClient extends LspClient<LeanGoalRequest, LeanGoalAnswer> {
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     this.client.onNotification(starHandler as any, () => {});
+
     return lang;
+  }
+
+  private async waitForDocThenNotify() {
+    const waitForDoc = async (): Promise<void> => {
+      return new Promise((resolve) => {
+        const interval = setInterval(() => {
+          if (this.activeDocument) {
+            clearInterval(interval);
+            resolve();
+          }
+        }, 100);
+      });
+    };
+    await waitForDoc();
+    console.log("DOCUMENT READY, Posting message");
+    this.webviewManager!.postMessage(this.activeDocument!.uri.toString(), {
+      type: MessageType.leanWidgetReady,
+    });
   }
 
   protected getInputAreas(document: TextDocument): Range[] {
@@ -569,6 +614,144 @@ export class LeanLspClient extends LspClient<LeanGoalRequest, LeanGoalAnswer> {
       .catch((e: unknown) =>
         wpl.debug(`[leanClient] failed to release RPC refs: ${e}`),
       );
+  }
+
+  async handleLeanWidgetAtPosReq(
+    doc: TextDocument,
+    msg: Extract<Message, { type: MessageType.leanWidgetAtPosReq }>,
+  ): Promise<void> {
+    console.log("handleLeanWidgetAtPosReq function");
+    const uri = doc.uri.toString();
+    const pos = doc.positionAt(msg.body.position);
+    const { line, character } = pos;
+    const lc = { line, character };
+
+    const { widgets } = await this.callRPC<{
+      widgets: Array<{
+        id: string;
+        javascriptHash: string;
+        props: unknown;
+      }>;
+    }>(uri, pos, "Lean.Widget.getWidgets", lc);
+    console.log(widgets);
+
+    const filtered = widgets.filter((val) => val.id === msg.body.id);
+    if (filtered.length > 0) {
+      const widget = widgets[0];
+      const { sourcetext } = await this.callRPC<{ sourcetext: string }>(
+        uri,
+        pos,
+        "Lean.Widget.getWidgetSource",
+        {
+          pos,
+          hash: widget.javascriptHash,
+        },
+      );
+      // console.log(resp.sourcetext);
+      this.webviewManager?.postMessage(uri, {
+        type: MessageType.leanWidgetAtPosResp,
+        requestId: msg.requestId,
+        body: {
+          result: {
+            jsHash: widget.javascriptHash,
+            jsSource: sourcetext,
+            props: widget.props,
+          },
+        },
+      });
+    } else {
+      throw new Error(
+        `No widget with id='${msg.body.id}' found at pos='${line}:${character}'`,
+      );
+    }
+  }
+
+  // async widgetsAtPos(document: TextDocument, pos: Position) {
+  //   const uri = document.uri.toString();
+  //   const { line, character } = pos;
+  //   const lc = { line, character };
+  //   const { widgets } = await this.callRPC(
+  //     uri,
+  //     pos,
+  //     "Lean.Widget.getWidgets",
+  //     lc,
+  //   );
+
+  //   console.log(widgets);
+
+  //   const sources = new Map<string, Promise<string>>();
+
+  //   return Promise.all(
+  //     widgets.map(async (widget: any) => {
+  //       let source = sources.get(widget.javascriptHash);
+  //       if (!source) {
+  //         source = this.callRPC(uri, pos, "Lean.Widget.getWidgetSource", {
+  //           pos,
+  //           hash: widget.javascriptHash,
+  //         }).then((result: any) => result.sourcetext);
+  //         sources.set(widget.javascriptHash, source);
+  //       }
+  //       return { id: widget.id, widget, sourcetext: await source };
+  //     }),
+  //   );
+  // }
+
+  async handleRpcEditorMessage(
+    doc: TextDocument,
+    msg: Extract<Message, { type: MessageType.leanWidgetRpcReq }>,
+  ): Promise<void> {
+    console.log("handleRpcEditorMessage function");
+
+    const { position, translatePosForParams, method, params } = msg.body;
+    const uri = doc.uri.toString();
+    const pos = doc.positionAt(position);
+    let rpcParams = params;
+    if (translatePosForParams !== undefined) {
+      const paramPos = doc.positionAt(translatePosForParams);
+      rpcParams = paramPos;
+    }
+    const res = await this.callRPC(uri, pos, method, rpcParams);
+    // this.webviewManager.
+    console.log(pos, res);
+  }
+
+  // private async callRpcFromEditor<T>(
+  //   position: number,
+  //   method: string,
+  //   rpcParams: unknown,
+  // ): Promise<T> {
+  //   const doc = this.activeDocument;
+  //   if (!doc)
+  //     throw new Error("NO DOCUMENT HERE IN THE CALLRPCFROMEDITOR FUNCTION");
+  //   const uri = doc.uri.toString();
+  //   const pos = doc.positionAt(position);
+  //   return this.callRPC(uri, pos, method, rpcParams);
+  // }
+
+  private async callRPC<T>(
+    uri: string,
+    position: Position,
+    method: string,
+    rpcParams: unknown,
+    retry: boolean = true,
+  ): Promise<T> {
+    const { sessionId } = await this.getRpcSession(uri);
+    const params: RpcCallParams = {
+      textDocument: { uri },
+      method,
+      params: rpcParams,
+      position,
+      sessionId,
+    };
+    try {
+      return await this.client.sendRequest("$/lean/rpc/call", params);
+    } catch (e) {
+      if (retry && rpcErrorCode(e) === RPC_NEEDS_RECONNECT) {
+        this.closeRpcSession(uri);
+        return this.callRPC<T>(uri, position, method, rpcParams, false);
+      }
+      throw e;
+    }
   }
 
   private getRpcSession(uri: string): Promise<LeanRpcSession> {

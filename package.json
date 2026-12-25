@@ -550,6 +550,7 @@
     "@vscode/webview-ui-toolkit": "1.4.0",
     "eventemitter2": "6.4.9",
     "events": "3.3.0",
+    "fuse.js": "^7.5.0",
     "jquery": "3.7.1",
     "markdown-it": "^14.3.3",
     "object-hash": "3.0.0",

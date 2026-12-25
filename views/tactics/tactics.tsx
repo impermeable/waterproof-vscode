@@ -1,10 +1,34 @@
 import { VSCodeButton, VSCodeDivider } from "@vscode/webview-ui-toolkit/react";
-import React, { useState } from "react";
+import Fuse, { FuseResult, IFuseOptions } from "fuse.js";
+import React, { useMemo, useState } from "react";
 import { MessageType, TacticsData, Tactic } from "../../shared";
 
 import "../styles/tactics.css";
 
 const vscode = acquireVsCodeApi();
+
+// Configuration for the fuzzy search over proof steps.
+// We place an emphasis on the tactic label, but allow the search
+// to match the description as well.
+const FUSE_OPTIONS: IFuseOptions<Tactic> = {
+  keys: [
+    { name: "label", weight: 2 },
+    { name: "description", weight: 1 },
+  ],
+  // Allow matches anywhere in the text, not just near the start.
+  ignoreLocation: true,
+  threshold: 0.2,
+  includeScore: true,
+};
+
+// Rank search results, preferring a better score and, for equally good
+// scores, tactics with a higher `boost`.
+const rankResults = (results: FuseResult<Tactic>[]) =>
+  results.sort(
+    (a, b) =>
+      (a.score ?? 0) / (a.item.boost ?? 1) -
+      (b.score ?? 0) / (b.item.boost ?? 1),
+  );
 
 const ProofAssistant = ({ data }: { data: TacticsData }) => {
   // State variable to track tactic visibility
@@ -12,6 +36,17 @@ const ProofAssistant = ({ data }: { data: TacticsData }) => {
     Record<string, boolean>
   >({});
   const [value, setValue] = useState("");
+
+  // Fuzzy search index over the proof steps, rebuilt when the data changes.
+  const fuse = useMemo(() => new Fuse(data, FUSE_OPTIONS), [data]);
+
+  // The tactics to display: all of them when the filter is empty,
+  // otherwise the fuzzy matches ranked by relevance.
+  const filteredTactics = useMemo(() => {
+    const query = value.trim();
+    if (!query) return data;
+    return rankResults(fuse.search(query)).map((result) => result.item);
+  }, [data, fuse, value]);
 
   // Function to toggle tactic visibility
   const toggleVisibility = (tacticName: string) => {
@@ -120,11 +155,7 @@ const ProofAssistant = ({ data }: { data: TacticsData }) => {
       </div>
       <div className="proof-assistant">
         {/* here we filter the data based on the active tacticsData */}
-        {data
-          .filter((item) =>
-            item.label.toLowerCase().includes(value.toLowerCase()),
-          )
-          .map((tactic) => generateCode(tactic))}
+        {filteredTactics.map((tactic) => generateCode(tactic))}
       </div>
     </>
   );
